@@ -1,4 +1,4 @@
-const BUILD_VERSION = '4.0.0-beta.2';
+const BUILD_VERSION = '4.0.0-beta.3';
 let deployedVersion = BUILD_VERSION;
 
 function versionStamp(){ return `Version ${BUILD_VERSION}`; }
@@ -976,7 +976,7 @@ async function syncFromCloud(){
     const earlyRes=await fetchEarlyLineHistory();
     state.earlyLineHistory=earlyRes.error?[]:(earlyRes.data||[]);
     const [parlaysRes,parlayLegsRes]=await Promise.all([
-      state.sb.from('parlays').select('*').eq('user_id',state.user.id).eq('season',2026).gte('week',0).lte('week',13).order('created_at',{ascending:true}),
+      state.sb.from('parlays').select('*').eq('user_id',state.user.id).eq('season',2026).gte('week',0).lte('week',20).order('created_at',{ascending:true}),
       state.sb.from('parlay_legs').select('*').eq('user_id',state.user.id).order('leg_order',{ascending:true})
     ]);
     state.parlays=parlaysRes.error?[]:(parlaysRes.data||[]).map(fromDbParlay);
@@ -3187,6 +3187,8 @@ function selectedMarketGames(){
   const ids=new Set(state.postseasonEvents.filter(e=>e.category==='cfp'&&e.cfp_round===selectedCfpRound()).map(e=>String(e.espn_event_id)));
   return games.filter(g=>ids.has(String(g.espnEventId)));
 }
+function selectedSlateWagers(){const ids=new Set(selectedMarketGames().map(g=>g.id));return state.wagers.filter(w=>ids.has(w.gameId));}
+function selectedSlateParlays(){if(state.postseasonView==='regular')return weekParlays(state.selectedWeek);const ids=new Set(selectedMarketGames().map(g=>g.id));return state.parlays.filter(p=>legsForParlay(p.id).some(l=>ids.has(l.gameId)));}
 function headerWeekSelect(){
   const weekOptions=state.weeks.map(w=>`<option value="${w.week}" ${state.postseasonView==='regular'&&w.week===state.selectedWeek?'selected':''}>Week ${w.week}</option>`).join('');
   return `<div class="app-header-week-wrap"><select class="app-header-week" data-market-period aria-label="Select slate">
@@ -3347,7 +3349,7 @@ async function pushResults(){
 
   try{
     const {data,error}=await state.sb.functions.invoke('trackpicks_results_sync',{
-      body:{week,gradeStraight:true,gradeParlays:true}
+      body:{week,category:state.postseasonView==='regular'?'regular':state.postseasonView==='conference'?'conference_championship':state.postseasonView==='bowls'?'bowl':'cfp',cfpRound:state.postseasonView==='cfp'?selectedCfpRound():undefined,gradeStraight:true,gradeParlays:true}
     });
     if(error)throw new Error(error.message||String(error));
     if(!data?.ok && data?.updateErrors?.length){
@@ -3498,11 +3500,11 @@ function slipGameInfo(g,kind,selection,line){
 async function refreshSlipLive(){
   if(slipLiveRefreshRunning||!state.user||state.view!=='slip'||document.visibilityState==='hidden')return;
   const ids=new Map();
-  for(const w of weekWagers(state.selectedWeek)){
+  for(const w of selectedSlateWagers()){
     const g=gameById(w.gameId);
     if(g?.espnEventId&&!g.gameCompleted&&Date.parse(g.commenceTime||'')<=Date.now())ids.set(String(g.espnEventId),g);
   }
-  for(const p of weekParlays(state.selectedWeek))for(const leg of legsForParlay(p.id)){
+  for(const p of selectedSlateParlays())for(const leg of legsForParlay(p.id)){
     const g=gameById(leg.gameId);
     if(g?.espnEventId&&!g.gameCompleted&&Date.parse(g.commenceTime||'')<=Date.now())ids.set(String(g.espnEventId),g);
   }
@@ -3549,7 +3551,7 @@ async function refreshSlipLive(){
 }
 
 function renderStraightSlip(){
-  const wagers=[...weekWagers(state.selectedWeek)].sort(slipSort);
+  const wagers=[...selectedSlateWagers()].sort(slipSort);
   if(!wagers.length)return `<div class="empty compact-empty">No saved straight picks yet. Open the Full Slate tab and select a game.</div>`;
   return wagers.map(w=>{
     const g=gameById(w.gameId); if(!g)return'';
@@ -3577,7 +3579,7 @@ function renderSavedParlay(p){
   return `<div class="slip-card parlay-card"><div class="slip-main"><div class="slip-copy"><div class="slip-pick">${legs.length}-Leg ${p.isTeaser?`${Number(p.teaserPoints)}-Point Teaser`:'Parlay'}${needsManualReview?` <button type="button" class="manual-review-icon" data-parlay-review-info="${p.id}" data-review-kind="${reviewKind}" aria-label="Manual grading review required" title="Manual grading review required">ⓘ</button>`:''}</div><div class="slip-meta"><strong>${Number(p.units).toFixed(1)}u</strong> · <strong>${formatAmericanOdds(p.odds)}</strong>${profit!=null?` · To win ${profit.toFixed(2)}u`:''}${needsManualReview?` · <strong class="manual-review-text">Manual review</strong>`:''}</div></div><div class="slip-right"><span class="result-badge ${resultClassFor(result)}">${result}</span><button class="remove-btn compact-remove" data-remove-parlay="${p.id}">Remove</button></div></div><div class="saved-parlay-legs">${legs.map(l=>`<div class="saved-parlay-leg"><span class="tp-slip-parlay-leg-main">${slipLogos(gameById(l.gameId),l.betType,l.selection)}<span>${escapeAttr(l.pick)}${slipGameInfo(gameById(l.gameId),l.betType,l.selection,l.line??l.sourceLine)}</span></span><span class="leg-result-badge ${resultClassFor(l.result||'Pending')}">${escapeAttr(l.result||'Pending')}</span></div>`).join('')}</div><div class="slip-actions compact-actions"><button class="secondary compact-btn" data-edit-parlay="${p.id}">Edit Parlay</button><button class="secondary compact-btn" data-parlay-result-menu="${p.id}">${result==='Pending'?'Set Result':'Edit Result'}</button></div><div class="result-picker" data-parlay-result-picker-for="${p.id}" hidden>${['Win','Loss','Push','DDL'].map(r=>`<button class="result-choice ${r.toLowerCase()}" data-set-parlay-result="${p.id}" data-result="${r}">${r}</button>`).join('')}</div></div>`;
 }
 function renderParlaysSlip(){
-  const d=state.parlayDraft, saved=[...weekParlays(state.selectedWeek)].sort((a,b)=>{const ga=legsForParlay(a.id).map(l=>gameById(l.gameId)).filter(Boolean),gb=legsForParlay(b.id).map(l=>gameById(l.gameId)).filter(Boolean);const rank=gs=>gs.length?Math.min(...gs.map(slipSortGame)):2;return rank(ga)-rank(gb)||(Math.min(...ga.map(g=>Date.parse(g.commenceTime)||0),Infinity)-Math.min(...gb.map(g=>Date.parse(g.commenceTime)||0),Infinity));}), names=effectivePickerNames(),profit=americanProfitUnits(d.units,d.odds);
+  const d=state.parlayDraft, saved=[...selectedSlateParlays()].sort((a,b)=>{const ga=legsForParlay(a.id).map(l=>gameById(l.gameId)).filter(Boolean),gb=legsForParlay(b.id).map(l=>gameById(l.gameId)).filter(Boolean);const rank=gs=>gs.length?Math.min(...gs.map(slipSortGame)):2;return rank(ga)-rank(gb)||(Math.min(...ga.map(g=>Date.parse(g.commenceTime)||0),Infinity)-Math.min(...gb.map(g=>Date.parse(g.commenceTime)||0),Infinity));}), names=effectivePickerNames(),profit=americanProfitUnits(d.units,d.odds);
   const hasMoneyline=d.legs.some(l=>l.betType==='Moneyline');
   const teaserBlocked=hasMoneyline&&!d.isTeaser;
   const builder=`<div class="parlay-builder">
@@ -3608,11 +3610,11 @@ function renderParlaysSlip(){
 }
 function renderSlip(){
   const pushControls=`<div class="push-results-row"><button class="primary push-results-btn" data-push-results ${state.pushingResults?'disabled':''}>${state.pushingResults?'Checking Results…':'Push Results'}</button>${state.pushResultsMessage?`<div class="push-results-message">${escapeAttr(state.pushResultsMessage)}</div>`:''}</div>`;
-  const all=[...weekWagers(state.selectedWeek),...weekParlays(state.selectedWeek)];
+  const all=[...selectedSlateWagers(),...selectedSlateParlays()];
   const count=r=>all.filter(w=>(w.result||'Pending')===r).length;
   const wins=count('Win'),losses=count('Loss'),pushes=count('Push'),pending=all.length-wins-losses-pushes;
-  const record=`<div class="tp-slip-record"><div class="tp-slip-record-title">Week ${state.selectedWeek} Record <strong>${wins}–${losses}${pushes?`–${pushes}`:''}</strong></div><div class="tp-slip-record-grid"><span><b>${wins}</b>Wins</span><span><b>${losses}</b>Losses</span><span><b>${pushes}</b>Pushes</span><span><b>${pending}</b>Pending / Review</span></div></div>`;
-  return `${record}<div class="slip-tabs"><button class="slip-tab ${state.slipTab==='straight'?'active':''}" data-slip-tab="straight">Straight Picks (${weekWagers(state.selectedWeek).length})</button><button class="slip-tab ${state.slipTab==='parlays'?'active':''}" data-slip-tab="parlays">Parlays (${weekParlays(state.selectedWeek).length})${state.parlayDraft.legs.length?` <span class="draft-dot">${state.parlayDraft.legs.length}</span>`:''}</button></div>${pushControls}${state.slipTab==='straight'?renderStraightSlip():renderParlaysSlip()}`;
+  const record=`<div class="tp-slip-record"><div class="tp-slip-record-title">${state.postseasonView==='regular'?'Week '+state.selectedWeek:state.postseasonView==='conference'?'Conference Championships':state.postseasonView==='bowls'?'Bowl Games':'CFP'} Record <strong>${wins}–${losses}${pushes?`–${pushes}`:''}</strong></div><div class="tp-slip-record-grid"><span><b>${wins}</b>Wins</span><span><b>${losses}</b>Losses</span><span><b>${pushes}</b>Pushes</span><span><b>${pending}</b>Pending / Review</span></div></div>`;
+  return `${renderPostseasonRoundFilter()}${record}<div class="slip-tabs"><button class="slip-tab ${state.slipTab==='straight'?'active':''}" data-slip-tab="straight">Straight Picks (${selectedSlateWagers().length})</button><button class="slip-tab ${state.slipTab==='parlays'?'active':''}" data-slip-tab="parlays">Parlays (${selectedSlateParlays().length})${state.parlayDraft.legs.length?` <span class="draft-dot">${state.parlayDraft.legs.length}</span>`:''}</button></div>${pushControls}${state.slipTab==='straight'?renderStraightSlip():renderParlaysSlip()}`;
 }
 function wagerMovementSignals(g){
   const history=oddsHistoryForGame(g);
@@ -4714,7 +4716,7 @@ async function saveCurrentParlay(){
   const teaserPoints=Number(d.teaserPoints); if(d.isTeaser&&(!Number.isFinite(teaserPoints)||teaserPoints<=0)){alert('Enter a valid teaser point amount.');return;}
   const who=d.who||state.displayName; if(!who){alert('Choose whose parlay this is.');return;}
   const editing=!!d.id, id=d.id||crypto.randomUUID(), existing=editing?state.parlays.find(p=>p.id===id):null;
-  const parent={id,week:state.selectedWeek,who,units,odds,isTeaser:!!d.isTeaser,teaserPoints:d.isTeaser?teaserPoints:null,result:existing?.result||d.result||'Pending'};
+  const parent={id,week:existing?.week??gameById(d.legs[0]?.gameId)?.week??state.selectedWeek,who,units,odds,isTeaser:!!d.isTeaser,teaserPoints:d.isTeaser?teaserPoints:null,result:existing?.result||d.result||'Pending'};
   state.parlaySaving=true; render();
   const {error:parentError}=await state.sb.from('parlays').upsert(toDbParlay(parent));
   if(parentError){state.parlaySaving=false;alert(`Could not save parlay: ${parentError.message}`);render();return;}
