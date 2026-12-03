@@ -1,4 +1,4 @@
-const BUILD_VERSION = '4.0.0-beta.3';
+const BUILD_VERSION = '4.0.0-beta.4';
 let deployedVersion = BUILD_VERSION;
 
 function versionStamp(){ return `Version ${BUILD_VERSION}`; }
@@ -129,7 +129,7 @@ const state = {
   activePickerSelector: false,
   activeAddName: false,
   isAdmin: false,
-  view: 'market', selectedWeek: (dashboardTargetWeek(new Date()) ?? 4), activeGameId: null, editWagerId: null,
+  view: 'market', selectedWeek: (dashboardTargetWeek(new Date()) ?? 13), activeGameId: null, editWagerId: null,
   saving: false, loadingWeek: false, syncing: false, showSettings: false,
   showImportManager: false, importBatches: [], importManagerLoading: false, deletingImportBatchId: null,
   importMessage: '', authMessage: '', authMode: 'signin',
@@ -140,7 +140,7 @@ const state = {
   sb: null, session: null, user: null,
   authReady: false,
   weeks: Array.from({ length: 13 }, (_, i) => ({ week: i + 1, enabled: i + 1 >= 4 })),
-  postseasonEvents: [], postseasonView: 'regular', cfpRound: null,
+  postseasonEvents: [], postseasonView: defaultSlatePeriod(new Date()), slatePeriodInitialized: false, cfpRound: null,
   games: [], wagers: [], cautionGameIds: [], oddsHistory: [], earlyLineHistory: [], publicBettingSnapshots: [], publicApiUsage: [],
   cfbTeams: [], cfbAliases: [], cfbRankings: [], lastOddsPullAt: null,
   slateDivision: 'FBS', slateConference: 'All', slateSearch: '',
@@ -472,6 +472,15 @@ function dashboardTargetWeek(now=new Date()){
   if(n<4||n>13)return null;
   const weekday=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',weekday:'short'}).format(now);
   return weekday==='Sun'&&n<13?n+1:n;
+}
+function defaultSlatePeriod(now, games=[], events=[]){
+  const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+  if(day<'2026-11-29')return 'regular';
+  if(day<='2026-12-06')return 'conference';
+  const categories=new Map(events.map(e=>[String(e.espn_event_id),e.category]));
+  const upcoming=games.filter(g=>!g.gameCompleted&&Date.parse(g.commenceTime)>=now.getTime()).filter(g=>['bowl','cfp'].includes(categories.get(String(g.espnEventId)))).sort((a,b)=>Date.parse(a.commenceTime)-Date.parse(b.commenceTime));
+  if(upcoming.length)return categories.get(String(upcoming[0].espnEventId))==='cfp'?'cfp':'bowls';
+  return events.some(e=>e.category==='cfp')?'cfp':'bowls';
 }
 function dashboardLastWeek(){
   const gradedWeeks=[...new Set(
@@ -962,6 +971,7 @@ async function syncFromCloud(){
     if(publicBettingRes.error)throw publicBettingRes.error;
     state.games=(gamesRes.data||[]).map(fromDbGame);
     state.postseasonEvents=postseasonRes.error?[]:(postseasonRes.data||[]);
+    if(!state.slatePeriodInitialized&&!postseasonRes.error){state.postseasonView=defaultSlatePeriod(new Date(),state.games,state.postseasonEvents);state.slatePeriodInitialized=true;}
     state.wagers=(wagersRes.data||[]).map(fromDbWager);
     state.cautionGameIds=(flagsRes.data||[]).map(r=>r.game_id);
     state.cfbTeams=(teamsRes.data||[]).map(r=>({espnName:r.espn_name,espnTeamId:r.espn_team_id||'',conference:r.conference,subdivision:r.subdivision,season:r.season,abbreviation:r.abbreviation||'',logoUrl:r.logo_url||'',shortDisplayName:r.short_display_name||'',shortNickname:r.short_nickname||'',smallerFont:!!r.smaller_font,smallerNicknameFont:!!r.smaller_nickname_font,extraSmallNicknameFont:!!r.extra_small_nickname_font}));
@@ -4494,6 +4504,7 @@ function bindPickerSelectorLocal(){
 function bind(){
   document.querySelectorAll('[data-market-period]').forEach(el=>el.onchange=()=>{
     const value=el.value;
+    state.slatePeriodInitialized=true;
     state.postseasonView=value.startsWith('week:')?'regular':value;
     if(state.postseasonView==='regular')state.selectedWeek=Number(value.split(':')[1]);
     state.cfpRound=null;
