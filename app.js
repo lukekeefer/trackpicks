@@ -1,4 +1,4 @@
-const BUILD_VERSION = '4.0.0-beta.4';
+const BUILD_VERSION = '4.0.0-beta.5';
 let deployedVersion = BUILD_VERSION;
 
 function versionStamp(){ return `Version ${BUILD_VERSION}`; }
@@ -1030,7 +1030,7 @@ async function fetchAllOddsHistory(){
       .select('*')
       .eq('season',2026)
       .gte('week',0)
-      .lte('week',13)
+      .lte('week',20)
       .order('captured_at',{ascending:true})
       .range(from,from+pageSize-1);
     if(res.error)return {data:rows,error:res.error};
